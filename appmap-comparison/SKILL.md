@@ -114,6 +114,7 @@ The envelope follows these compatibility rules:
 - Breaking payload changes increment only that view's `schemaVersion`.
 - Additive fields are permitted and must be ignored by older consumers.
 - Change IDs are opaque deterministic hashes, never positional numbers.
+- Duplicate, otherwise-indistinguishable changes use suffixes beginning at `_2`.
 - Unsupported views may be ignored; unsupported top-level schema versions must be
   rejected.
 
@@ -132,7 +133,7 @@ while IFS= read -r -d '' bundle; do
     (.views.sequence.diff.actors | type == "array") and
     (.views.sequence.alignment.actorOrder | type == "array") and
     (.changes | type == "array") and
-    (all(.changes[]; .id | test("^chg_[0-9a-f]{20}(_[1-9][0-9]*)?$")))
+    (all(.changes[]; .id | test("^chg_[0-9a-f]{20}(_[2-9][0-9]*|_[1-9][0-9]+)?$")))
   ' "$bundle" >/dev/null
 done
 ```
@@ -162,6 +163,10 @@ Each `BehavioralChange` has one stable ID shared by every view:
 
 Future views add references to the same object rather than creating separate change
 lists. This is how the comparison workspace keeps all tabs on one change cursor.
+
+A structural action which does not own an AppMap event uses `elementIds` instead of
+being dropped from `changes[]`. Consumers may navigate by event IDs when available
+and retain the structural change as evidence otherwise.
 
 ## Publication contract
 
