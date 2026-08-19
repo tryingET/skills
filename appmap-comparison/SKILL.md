@@ -1,14 +1,19 @@
 ---
 name: appmap-comparison
-description: Build portable before/after/merged AppMap comparison bundles from an existing appmap compare report.
+description: Build portable, view-neutral before/after AppMap comparison bundles from an existing appmap compare report.
 ---
 
 # Skill: Build Interactive AppMap Comparisons
 
 Create self-contained `*.compare.diff.sequence.json` files which a reviewer can open
-in the AppMap VS Code extension. Each bundle contains the sequence diagram recorded
+in the AppMap VS Code extension. The filename remains sequence-specific for editor
+compatibility, but the JSON envelope is the frozen, view-neutral
+`appmap.comparison` schema version 1.
+
+The first view payload is Sequence Diagram. Each bundle contains the diagram recorded
 before the change, the diagram recorded after it, the merged semantic diff, and the
-base/head event alignment used for synchronized change navigation.
+base/head event alignment used for synchronized change navigation. The same envelope
+is reserved for Dependency Map, Trace View, and Flame Graph payloads.
 
 This skill is deterministic. It does not interpret whether a change is safe; that is
 `appmap-review`'s job. Run this skill **after** `appmap compare` has produced a report
@@ -88,18 +93,29 @@ done
 Do not flatten the AppMap ID to a basename. Preserve its path below `diff/`; two test
 runners or packages may legitimately produce the same basename.
 
-## Validate the output
+## Frozen contract
 
-Every generated file must satisfy:
+Every generated file must satisfy the schema exported by `@appland/models` as
+`appMapComparisonSchema`:
 
 ```text
-kind          = appmap.sequence-comparison
-schemaVersion = 1
-base          = serialized sequence Diagram
-head          = serialized sequence Diagram
-diff          = serialized merged diff Diagram
-changes       = ordered list of semantic changes
+kind                    = appmap.comparison
+schemaVersion           = 1
+scenario.id             = stable scenario id
+recordings.base/head    = source recording names
+capabilities.views      = per-view schema versions
+changes                 = canonical BehavioralChange objects
+views.sequence          = versioned base/head/diff diagrams + alignment
 ```
+
+The envelope follows these compatibility rules:
+
+- Breaking envelope changes increment top-level `schemaVersion`.
+- Breaking payload changes increment only that view's `schemaVersion`.
+- Additive fields are permitted and must be ignored by older consumers.
+- Change IDs are opaque deterministic hashes, never positional numbers.
+- Unsupported views may be ignored; unsupported top-level schema versions must be
+  rejected.
 
 Validation example:
 
@@ -107,19 +123,45 @@ Validation example:
 find "$report_dir/diff" -type f -name '*.compare.diff.sequence.json' -print0 |
 while IFS= read -r -d '' bundle; do
   jq -e '
-    .kind == "appmap.sequence-comparison" and
+    .kind == "appmap.comparison" and
     .schemaVersion == 1 and
-    (.base.actors | type == "array") and
-    (.head.actors | type == "array") and
-    (.diff.actors | type == "array") and
-    (.changes | type == "array")
+    (.scenario.id | type == "string") and
+    .capabilities.views.sequence == 1 and
+    (.views.sequence.base.actors | type == "array") and
+    (.views.sequence.head.actors | type == "array") and
+    (.views.sequence.diff.actors | type == "array") and
+    (.views.sequence.alignment.actorOrder | type == "array") and
+    (.changes | type == "array") and
+    (all(.changes[]; .id | test("^chg_[0-9a-f]{20}(_[1-9][0-9]*)?$")))
   ' "$bundle" >/dev/null
 done
 ```
 
 A clean comparison can legitimately have zero bundles because `changedAppMaps` is
 empty. A changed AppMap can also contain an empty `changes` list if its structural
-change is outside the rendered sequence diagram; preserve the bundle as evidence.
+change is outside the rendered Sequence Diagram; preserve the bundle as evidence.
+
+## Behavioral changes
+
+Each `BehavioralChange` has one stable ID shared by every view:
+
+```json
+{
+  "id": "chg_0123456789abcdef0123",
+  "kind": "call-added",
+  "summary": "Added authorize",
+  "head": { "eventIds": [3] },
+  "views": {
+    "sequence": {
+      "head": { "eventIds": [3] },
+      "diff": { "eventIds": [3] }
+    }
+  }
+}
+```
+
+Future views add references to the same object rather than creating separate change
+lists. This is how the comparison workspace keeps all tabs on one change cursor.
 
 ## Publication contract
 
@@ -132,8 +174,7 @@ but must never execute content obtained from an untrusted PR artifact.
 
 ## Viewer behavior
 
-The companion VS Code comparison editor uses each change's stable ID and its
-`baseEventIds`, `headEventIds`, and `diffEventIds` to:
+The companion VS Code comparison editor reads `changes[].views.sequence` to:
 
 - navigate previous/next behavioral changes;
 - highlight the corresponding action in all three panes;
@@ -141,6 +182,6 @@ The companion VS Code comparison editor uses each change's stable ID and its
 - synchronize before/after scrolling;
 - retain the merged semantic diff as the authoritative overlay.
 
-Sequence Diagram is the first supported view. The same portable comparison envelope
-can later add aligned Dependency Map, Trace View, and structural/performance Flame
-Graph representations without changing the recording lifecycle.
+Sequence Diagram is the first supported view. Dependency Map, Trace View, and
+structural/performance Flame Graph views must attach their references to the same
+`changes[]` objects and must not invent independent change identities.
