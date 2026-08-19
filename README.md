@@ -9,6 +9,7 @@ directory is a self-contained skill (a `SKILL.md` the agent reads, plus any asse
 | [`appmap-label`](appmap-label/SKILL.md) | Configure what gets recorded — per-function labels and `appmap.yml` scoping. |
 | [`appmap-gold-traces`](appmap-gold-traces/SKILL.md) | Maintain a committed baseline of curated recordings ("gold traces") and bless it as code evolves. |
 | [`appmap-review`](appmap-review/SKILL.md) | Diff a change's runtime behavior against the baseline and write an interpreted code review. |
+| [`appmap-comparison`](appmap-comparison/SKILL.md) | Build portable before/after/merged diagram bundles from an AppMap compare report. |
 
 ## Use with Claude Code
 
@@ -22,4 +23,5 @@ ln -s "$PWD/appmap-review" ~/.claude/skills/appmap-review
 
 The [`getappmap/review-action`](https://github.com/getappmap/review-action) GitHub
 Action installs these skills and runs `appmap-gold-traces` + `appmap-review` on a pull
-request.
+request. When supported by the installed CLI, `appmap-comparison` packages the changed
+traces for the interactive VS Code comparison viewer.
